@@ -15,11 +15,29 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Install Distrobuilder
+      # The snap (latest stable: 3.1, and even the "edge" channel) predates
+      # openwrt architecture_map support, which only landed on distrobuilder's
+      # main branch (commit 4f0d6d68, 2026-03-15) and hasn't been in any
+      # tagged release since (latest tag v3.3.1 is from 2026-02-24). So this
+      # builds distrobuilder from source instead of installing a package.
+      - name: Install build dependencies
         run: |
-          sudo snap install distrobuilder --classic
           sudo apt-get update
-          sudo apt-get install -y squashfs-tools util-linux
+          sudo apt-get install -y squashfs-tools util-linux rsync gnupg
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Build distrobuilder from source
+        run: |
+          set -eux
+          git clone --depth=1 https://github.com/lxc/distrobuilder.git /tmp/distrobuilder
+          cd /tmp/distrobuilder
+          GOFLAGS=-tags=containers_image_storage_stub,containers_image_docker_daemon_stub,containers_image_openpgp \
+            go install -v ./...
+          echo "DISTROBUILDER=$(go env GOPATH)/bin/distrobuilder" >> "$GITHUB_ENV"
 
       # Mirrors lxc-ci's own build recipe (bin/build-distro): build the rootfs
       # into a plain directory, then pack it as a classic LXC image
@@ -33,9 +51,9 @@ jobs:
           SERIAL=$(date -u +%Y%m%d_%H:%M)
           mkdir -p build
           cd build
-          sudo distrobuilder --cache-dir ./cache build-dir ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
-          sudo distrobuilder --cache-dir ./cache pack-lxc ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
-          sudo distrobuilder --cache-dir ./cache pack-incus ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
+          sudo "$DISTROBUILDER" --cache-dir ./cache build-dir ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
+          sudo "$DISTROBUILDER" --cache-dir ./cache pack-lxc ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
+          sudo "$DISTROBUILDER" --cache-dir ./cache pack-incus ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
           sudo rm -rf rootfs cache
           sudo chown -R "$(id -u):$(id -g)" .
           echo "serial=${SERIAL}" >> "$GITHUB_OUTPUT"
