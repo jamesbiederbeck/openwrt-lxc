@@ -48,7 +48,7 @@ jobs:
         id: build
         run: |
           set -eux
-          SERIAL=$(date -u +%Y%m%d_%H:%M)
+          SERIAL=$(date -u +%Y%m%d_%H%M%S)
           mkdir -p build
           cd build
           sudo "$DISTROBUILDER" --cache-dir ./cache build-dir ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
