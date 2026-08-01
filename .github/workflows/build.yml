@@ -1,0 +1,51 @@
+name: Build OpenWrt LXC Image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Distrobuilder
+        run: |
+          sudo snap install distrobuilder --classic
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools util-linux
+
+      # Mirrors lxc-ci's own build recipe (bin/build-distro): build the rootfs
+      # into a plain directory, then pack it as a classic LXC image
+      # (rootfs.tar.xz + meta.tar.xz) - that's what Proxmox's ostype=unmanaged
+      # LXC wants. pack-incus is also produced for anyone using Incus/LXD
+      # directly against the same rootfs.
+      - name: Build rootfs and pack images
+        id: build
+        run: |
+          set -eux
+          SERIAL=$(date -u +%Y%m%d_%H:%M)
+          mkdir -p build
+          cd build
+          sudo distrobuilder --cache-dir ./cache build-dir ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
+          sudo distrobuilder --cache-dir ./cache pack-lxc ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
+          sudo distrobuilder --cache-dir ./cache pack-incus ../openwrt.yaml rootfs -o image.serial="${SERIAL}"
+          sudo rm -rf rootfs cache
+          sudo chown -R "$(id -u):$(id -g)" .
+          echo "serial=${SERIAL}" >> "$GITHUB_OUTPUT"
+
+      - name: List build output
+        run: ls -la build
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.build.outputs.serial }}
+          make_latest: true
+          files: build/*
